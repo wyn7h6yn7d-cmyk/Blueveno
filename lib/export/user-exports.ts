@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type ExportAccount = {
@@ -42,19 +43,21 @@ export async function fetchJournalEntriesForExport(
   supabase: SupabaseClient,
   accountId?: string,
 ): Promise<ExportJournalEntry[]> {
-  let query = supabase
-    .from("journal_entries")
-    .select(
-      "account_id,entry_date,symbol,pnl:r_value,mood_score:mood_state,followed_plan,respected_stop,no_revenge_trade,setup_tag:setup,mistake_tag:tag,session_tag,market_condition,note,lesson_learned,chart_link:chart_link_url,created_at,updated_at",
-    )
-    .order("entry_date", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (accountId) {
-    query = query.eq("account_id", accountId);
-  }
-
-  const { data, error } = await query;
+  const { data, error } = await fetchAllRows<ExportJournalEntry>((from, to) => {
+    let query = supabase
+      .from("journal_entries")
+      .select(
+        "id,account_id,entry_date,symbol,pnl:r_value,mood_score:mood_state,followed_plan,respected_stop,no_revenge_trade,setup_tag:setup,mistake_tag:tag,session_tag,market_condition,note,lesson_learned,chart_link:chart_link_url,created_at,updated_at",
+      );
+    if (accountId) {
+      query = query.eq("account_id", accountId);
+    }
+    return query
+      .order("entry_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to);
+  });
   if (error) throw error;
   return (data ?? []) as ExportJournalEntry[];
 }

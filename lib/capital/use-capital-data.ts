@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -27,14 +28,20 @@ export function useCapitalData(userId: string, initialWorkspace: UserWorkspaceSn
         "id,created_at,entry_date,entry_time,symbol,setup,r_value,tag,note,chart_link_url,mood_state,followed_plan,respected_stop,no_revenge_trade,session_tag,market_condition,lesson_learned,rule_checks,account_id";
       const fallbackSelect =
         "id,created_at,entry_date,entry_time,symbol,setup,r_value,tag,note,chart_link_url,mood_state,followed_plan,respected_stop,no_revenge_trade,account_id";
-      const primary = await supabase
-        .from("journal_entries")
-        .select(fullSelect)
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false });
+      const primary = await fetchAllRows<JournalRowDb>((from, to) =>
+        supabase
+          .from("journal_entries")
+          .select(fullSelect)
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      );
       const secondary =
         primary.error && /column|schema cache|rule_checks|session_tag|market_condition|lesson_learned/i.test(primary.error.message ?? "")
-          ? await supabase.from("journal_entries").select(fallbackSelect).eq("user_id", userId).order("created_at", { ascending: false })
+          ? await fetchAllRows<JournalRowDb>((from, to) =>
+              supabase.from("journal_entries").select(fallbackSelect).eq("user_id", userId).order("created_at", { ascending: false }).order("id").range(from, to),
+            )
           : null;
       const rows = (secondary?.data ?? primary.data ?? []) as Array<JournalRowDb & { account_id?: string | null }>;
       if (cancelled) return;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { normalizePnlInput, PNL_FORMAT_ERROR } from "@/lib/user-data/kpi";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, CalendarDays, Check, ChevronRight, LineChart, NotebookPen, Plus } from "lucide-react";
@@ -715,8 +716,9 @@ export function JournalWorkspace({
       return;
     }
     if (!entryDate.trim() || !symbol.trim() || !pnl.trim()) return;
-    if (pnl.includes(".")) {
-      setSaveError("Use comma for decimals (e.g. 100,80). Dot is not allowed.");
+    const normalizedPnl = normalizePnlInput(pnl);
+    if (normalizedPnl === null) {
+      setSaveError(PNL_FORMAT_ERROR);
       return;
     }
     if (!isValidChartUrl(chartUrl)) {
@@ -736,7 +738,7 @@ export function JournalWorkspace({
       time: "Day close",
       sym: symbol.trim().toUpperCase(),
       setup: setupTag || "Other",
-      r: pnl.trim(),
+      r: normalizedPnl,
       tag: mistakeTag || "None",
       note: note.trim() || undefined,
       chartLinkUrl: chartUrlForSave(chartUrl),
@@ -1142,13 +1144,8 @@ export function JournalWorkspace({
                   id="jw-pnl"
                   value={pnl}
                   onChange={(e) => {
-                    const next = e.target.value;
-                    if (next.includes(".")) {
-                      setSaveError("Use comma for decimals (e.g. 100,80). Dot is not allowed.");
-                    } else if (saveError?.includes("comma for decimals")) {
-                      setSaveError(null);
-                    }
-                    setPnl(next);
+                    if (saveError === PNL_FORMAT_ERROR) setSaveError(null);
+                    setPnl(e.target.value);
                   }}
                   placeholder="+120,80 or −40"
                   required
