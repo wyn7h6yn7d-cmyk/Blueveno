@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { normalizePnlInput, PNL_FORMAT_ERROR } from "@/lib/user-data/kpi";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, CalendarDays, Check, ChevronRight, LineChart, NotebookPen, Plus } from "lucide-react";
@@ -254,6 +255,24 @@ export function JournalWorkspace({
   const [sessionTag, setSessionTag] = useState<"" | (typeof SESSION_TAG_OPTIONS)[number]>(() =>
     getDefaultSessionTagForNewEntry(userTimezone),
   );
+  // Keep the session tag following the live session clock until the trader picks one explicitly.
+  useEffect(() => {
+    const sync = () => {
+      if (sessionTagManualRef.current) return;
+      const next = getDefaultSessionTagForNewEntry(userTimezone);
+      setSessionTag((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    const id = window.setInterval(sync, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userTimezone]);
   const [marketCondition, setMarketCondition] = useState<"" | (typeof MARKET_CONDITION_OPTIONS)[number]>("");
   const [note, setNote] = useState("");
   const [lessonLearned, setLessonLearned] = useState("");
@@ -697,8 +716,9 @@ export function JournalWorkspace({
       return;
     }
     if (!entryDate.trim() || !symbol.trim() || !pnl.trim()) return;
-    if (pnl.includes(".")) {
-      setSaveError("Use comma for decimals (e.g. 100,80). Dot is not allowed.");
+    const normalizedPnl = normalizePnlInput(pnl);
+    if (normalizedPnl === null) {
+      setSaveError(PNL_FORMAT_ERROR);
       return;
     }
     if (!isValidChartUrl(chartUrl)) {
@@ -718,7 +738,7 @@ export function JournalWorkspace({
       time: "Day close",
       sym: symbol.trim().toUpperCase(),
       setup: setupTag || "Other",
-      r: pnl.trim(),
+      r: normalizedPnl,
       tag: mistakeTag || "None",
       note: note.trim() || undefined,
       chartLinkUrl: chartUrlForSave(chartUrl),
@@ -745,14 +765,16 @@ export function JournalWorkspace({
     if (result.ok && result.id) selectEntry(result.id);
     setSymbol("");
     setPnl("");
-    setSetupTag("Pullback");
-    setMistakeTag("None");
-    setSessionTag("New York");
-    setMarketCondition("Trending");
+    // Reset to the same empty state as a fresh form: pre-filled tags would be saved as if the trader chose them.
+    setSetupTag("");
+    setMistakeTag("");
+    sessionTagManualRef.current = false;
+    setSessionTag(getDefaultSessionTagForNewEntry(userTimezone));
+    setMarketCondition("");
     setNote("");
     setLessonLearned("");
     setChartUrl("");
-    setMoodState("Focused");
+    setMoodState("");
     setFollowedPlan(false);
     setRespectedStop(false);
     setNoRevengeTrade(false);
@@ -1122,13 +1144,8 @@ export function JournalWorkspace({
                   id="jw-pnl"
                   value={pnl}
                   onChange={(e) => {
-                    const next = e.target.value;
-                    if (next.includes(".")) {
-                      setSaveError("Use comma for decimals (e.g. 100,80). Dot is not allowed.");
-                    } else if (saveError?.includes("comma for decimals")) {
-                      setSaveError(null);
-                    }
-                    setPnl(next);
+                    if (saveError === PNL_FORMAT_ERROR) setSaveError(null);
+                    setPnl(e.target.value);
                   }}
                   placeholder="+120,80 or −40"
                   required
@@ -1249,13 +1266,20 @@ export function JournalWorkspace({
                     id="jw-session"
                     value={sessionTag}
                     onChange={(e) => {
+                      const next = e.target.value as "" | (typeof SESSION_TAG_OPTIONS)[number];
+                      if (next === "") {
+                        // "Auto" hands control back to the live session clock.
+                        sessionTagManualRef.current = false;
+                        setSessionTag(getDefaultSessionTagForNewEntry(userTimezone));
+                        return;
+                      }
                       sessionTagManualRef.current = true;
-                      setSessionTag(e.target.value as "" | (typeof SESSION_TAG_OPTIONS)[number]);
+                      setSessionTag(next);
                     }}
                     disabled={!canWriteJournal}
                     className={cn(inputCls, "w-full rounded-xl px-3.5 disabled:opacity-45")}
                   >
-                    <option value="">Choose session</option>
+                    <option value="">Auto (current session)</option>
                     {SESSION_TAG_OPTIONS.map((option) => (
                       <option key={option} value={option}>
                         {option}

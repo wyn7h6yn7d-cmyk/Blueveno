@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { computeTradingStats, type WeeklyReflectionStat } from "@/lib/user-data/trading-stats";
@@ -188,10 +189,14 @@ export function useStatsAnalyticsData(userId: string, initialWorkspace: UserWork
         "id,created_at,entry_date,entry_time,symbol,setup,r_value,tag,note,chart_link_url,mood_state,followed_plan,respected_stop,no_revenge_trade,session_tag,market_condition,lesson_learned,rule_checks";
       const fallbackSelect =
         "id,created_at,entry_date,entry_time,symbol,setup,r_value,tag,note,chart_link_url,mood_state,followed_plan,respected_stop,no_revenge_trade";
-      const primary = await supabase.from("journal_entries").select(fullSelect).eq("user_id", userId).order("created_at", { ascending: false });
+      const primary = await fetchAllRows<JournalRowDb>((from, to) =>
+            supabase.from("journal_entries").select(fullSelect).eq("user_id", userId).order("created_at", { ascending: false }).order("id").range(from, to),
+          );
       const secondary =
         primary.error && /column|schema cache|rule_checks|session_tag|market_condition|lesson_learned/i.test(primary.error.message ?? "")
-          ? await supabase.from("journal_entries").select(fallbackSelect).eq("user_id", userId).order("created_at", { ascending: false })
+          ? await fetchAllRows<JournalRowDb>((from, to) =>
+            supabase.from("journal_entries").select(fallbackSelect).eq("user_id", userId).order("created_at", { ascending: false }).order("id").range(from, to),
+          )
           : null;
       const rows = (secondary?.data ?? primary.data ?? []) as JournalRowDb[];
       if (cancelled) return;
@@ -210,7 +215,22 @@ export function useStatsAnalyticsData(userId: string, initialWorkspace: UserWork
     void (async () => {
       const [{ data: accounts }, { data: entries }] = await Promise.all([
         supabase.from("trading_accounts").select("*").eq("user_id", userId).order("created_at", { ascending: true }),
-        supabase.from("journal_entries").select("account_id,r_value,entry_date,created_at,followed_plan,respected_stop,no_revenge_trade").eq("user_id", userId),
+        fetchAllRows<{
+          account_id: string | null;
+          r_value: string | null;
+          entry_date: string | null;
+          created_at: string | null;
+          followed_plan: boolean | null;
+          respected_stop: boolean | null;
+          no_revenge_trade: boolean | null;
+        }>((from, to) =>
+          supabase
+            .from("journal_entries")
+            .select("id,account_id,r_value,entry_date,created_at,followed_plan,respected_stop,no_revenge_trade")
+            .eq("user_id", userId)
+            .order("id")
+            .range(from, to),
+        ),
       ]);
       if (cancelled) return;
       const accountRows = (accounts ?? []).map((row) => mapTradingAccountRow(row as unknown as Record<string, unknown>));

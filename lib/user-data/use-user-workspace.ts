@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JournalRow, UserWorkspaceSnapshot } from "@/lib/user-data/types";
 import { EMPTY_WORKSPACE } from "@/lib/user-data/types";
@@ -142,13 +143,16 @@ export function useUserWorkspace(userId: string | undefined, options?: UseUserWo
 
       const pull = async () => {
         const { data: batch, error } = await queryJournalWithSelectFallback<JournalRowDb[]>(async (select) => {
-          const result = await supabase
-            .from("journal_entries")
-            .select(select)
-            .eq("user_id", uid)
-            .eq("account_id", accountId)
-            .order("created_at", { ascending: false });
-          return { data: (result.data ?? null) as JournalRowDb[] | null, error: result.error };
+          return fetchAllRows<JournalRowDb>((from, to) =>
+            supabase
+              .from("journal_entries")
+              .select(select)
+              .eq("user_id", uid)
+              .eq("account_id", accountId)
+              .order("created_at", { ascending: false })
+              .order("id")
+              .range(from, to),
+          );
         });
 
         if (cancelled) return false;

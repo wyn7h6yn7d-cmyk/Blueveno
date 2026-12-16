@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { useEffect, useMemo, useState } from "react";
 import { useTradingAccountsWorkspace } from "@/components/trading-accounts/trading-accounts-provider";
 import { createClient } from "@/lib/supabase/client";
@@ -46,14 +47,20 @@ export function useReportsData(userId: string, initialWorkspace: UserWorkspaceSn
         "id,created_at,entry_date,entry_time,symbol,setup,r_value,tag,note,chart_link_url,mood_state,followed_plan,respected_stop,no_revenge_trade,session_tag,market_condition,lesson_learned,rule_checks,account_id";
       const fallbackSelect =
         "id,created_at,entry_date,entry_time,symbol,setup,r_value,tag,note,chart_link_url,mood_state,followed_plan,respected_stop,no_revenge_trade,account_id";
-      const primary = await supabase
-        .from("journal_entries")
-        .select(fullSelect)
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false });
+      const primary = await fetchAllRows<JournalRowDb>((from, to) =>
+        supabase
+          .from("journal_entries")
+          .select(fullSelect)
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      );
       const secondary =
         primary.error && /column|schema cache|rule_checks|session_tag|market_condition|lesson_learned/i.test(primary.error.message ?? "")
-          ? await supabase.from("journal_entries").select(fallbackSelect).eq("user_id", userId).order("created_at", { ascending: false })
+          ? await fetchAllRows<JournalRowDb>((from, to) =>
+              supabase.from("journal_entries").select(fallbackSelect).eq("user_id", userId).order("created_at", { ascending: false }).order("id").range(from, to),
+            )
           : null;
       const journalRows = (secondary?.data ?? primary.data ?? []) as JournalRowDb[];
 
@@ -85,10 +92,22 @@ export function useReportsData(userId: string, initialWorkspace: UserWorkspaceSn
       for (const account of accountList) {
         byAccount.set(account.id, { total: 0, wins: 0, losses: 0, daySet: new Set(), checksDone: 0, checksTotal: 0 });
       }
-      const { data: accountEntryRows } = await supabase
-        .from("journal_entries")
-        .select("account_id,r_value,entry_date,created_at,followed_plan,respected_stop,no_revenge_trade")
-        .eq("user_id", userId);
+      const { data: accountEntryRows } = await fetchAllRows<{
+        account_id: string | null;
+        r_value: string | null;
+        entry_date: string | null;
+        created_at: string | null;
+        followed_plan: boolean | null;
+        respected_stop: boolean | null;
+        no_revenge_trade: boolean | null;
+      }>((from, to) =>
+        supabase
+          .from("journal_entries")
+          .select("id,account_id,r_value,entry_date,created_at,followed_plan,respected_stop,no_revenge_trade")
+          .eq("user_id", userId)
+          .order("id")
+          .range(from, to),
+      );
       for (const row of accountEntryRows ?? []) {
         const accountId = String(row.account_id ?? "");
         const bucket = byAccount.get(accountId);

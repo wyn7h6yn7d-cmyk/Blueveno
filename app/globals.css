@@ -111,7 +111,16 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  /* Dark-only product: native scrollbars, date pickers and selects must render dark too. */
+  color-scheme: dark;
+  /* Inherited by every scroll container (Firefox + Chromium 121+); `.blueveno-scrollbar` refines it. */
+  scrollbar-color: rgba(96, 165, 250, 0.22) transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
