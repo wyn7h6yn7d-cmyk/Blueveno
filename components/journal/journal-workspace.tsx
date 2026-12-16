@@ -254,6 +254,24 @@ export function JournalWorkspace({
   const [sessionTag, setSessionTag] = useState<"" | (typeof SESSION_TAG_OPTIONS)[number]>(() =>
     getDefaultSessionTagForNewEntry(userTimezone),
   );
+  // Keep the session tag following the live session clock until the trader picks one explicitly.
+  useEffect(() => {
+    const sync = () => {
+      if (sessionTagManualRef.current) return;
+      const next = getDefaultSessionTagForNewEntry(userTimezone);
+      setSessionTag((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    const id = window.setInterval(sync, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userTimezone]);
   const [marketCondition, setMarketCondition] = useState<"" | (typeof MARKET_CONDITION_OPTIONS)[number]>("");
   const [note, setNote] = useState("");
   const [lessonLearned, setLessonLearned] = useState("");
@@ -745,14 +763,16 @@ export function JournalWorkspace({
     if (result.ok && result.id) selectEntry(result.id);
     setSymbol("");
     setPnl("");
-    setSetupTag("Pullback");
-    setMistakeTag("None");
-    setSessionTag("New York");
-    setMarketCondition("Trending");
+    // Reset to the same empty state as a fresh form: pre-filled tags would be saved as if the trader chose them.
+    setSetupTag("");
+    setMistakeTag("");
+    sessionTagManualRef.current = false;
+    setSessionTag(getDefaultSessionTagForNewEntry(userTimezone));
+    setMarketCondition("");
     setNote("");
     setLessonLearned("");
     setChartUrl("");
-    setMoodState("Focused");
+    setMoodState("");
     setFollowedPlan(false);
     setRespectedStop(false);
     setNoRevengeTrade(false);
@@ -1249,13 +1269,20 @@ export function JournalWorkspace({
                     id="jw-session"
                     value={sessionTag}
                     onChange={(e) => {
+                      const next = e.target.value as "" | (typeof SESSION_TAG_OPTIONS)[number];
+                      if (next === "") {
+                        // "Auto" hands control back to the live session clock.
+                        sessionTagManualRef.current = false;
+                        setSessionTag(getDefaultSessionTagForNewEntry(userTimezone));
+                        return;
+                      }
                       sessionTagManualRef.current = true;
-                      setSessionTag(e.target.value as "" | (typeof SESSION_TAG_OPTIONS)[number]);
+                      setSessionTag(next);
                     }}
                     disabled={!canWriteJournal}
                     className={cn(inputCls, "w-full rounded-xl px-3.5 disabled:opacity-45")}
                   >
-                    <option value="">Choose session</option>
+                    <option value="">Auto (current session)</option>
                     {SESSION_TAG_OPTIONS.map((option) => (
                       <option key={option} value={option}>
                         {option}
